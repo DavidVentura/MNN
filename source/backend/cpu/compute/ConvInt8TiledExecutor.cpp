@@ -2004,7 +2004,9 @@ ErrorCode DenseConvInt8TiledExecutor::onExecute(const std::vector<Tensor*>& inpu
 
         // compute sum and absmax
         int divlu = UP_DIV(LU, availableThreads);
-        MNN_CONCURRENCY_BEGIN(tIdx, ALIMIN(availableThreads, UP_DIV(LU, divlu))) {
+        // Rounding divlu up can leave fewer slices than threads, and only a slice's own maxPtr slot is written.
+        const int absMaxSlices = ALIMIN(availableThreads, UP_DIV(LU, divlu));
+        MNN_CONCURRENCY_BEGIN(tIdx, absMaxSlices) {
             auto exeLu = ALIMIN(divlu, LU - tIdx * divlu);
             auto batchMax = reinterpret_cast<float*>(maxPtr + tIdx * EP * gcore->bytes);
             auto ptr_ = reinterpret_cast<float*>(floatPtr + tIdx * divlu * gcore->bytes * EP * LP);
@@ -2013,7 +2015,7 @@ ErrorCode DenseConvInt8TiledExecutor::onExecute(const std::vector<Tensor*>& inpu
         MNN_CONCURRENCY_END();
 
         // Compute quant scale
-        gcore->MNNQuantScale((float*)maxPtr, (float*)quantPtr, (float*)inputDequantScale, availableThreads, EP);
+        gcore->MNNQuantScale((float*)maxPtr, (float*)quantPtr, (float*)inputDequantScale, absMaxSlices, EP);
 
         // quant
         auto scale_ptr = reinterpret_cast<float*>(quantPtr);
